@@ -512,7 +512,7 @@ def generate_post_options(gemini_client: genai.Client, system_prompt: str, summa
                     ),
                 )
                 parsed = json.loads(resp.text)
-                opts = [o.strip()[:265] for o in parsed.get("options", []) if isinstance(o, str) and o.strip()]
+                opts = [o.strip()[:240] for o in parsed.get("options", []) if isinstance(o, str) and o.strip()]
                 if len(opts) >= 3:
                     return opts[:3]
             except Exception as e:
@@ -534,17 +534,17 @@ def open_draft_issue(title: str, chart_label: str, chart_path: str, snapshot_tit
     branch = "main"
     chart_url = f"https://raw.githubusercontent.com/{repo}/{branch}/{chart_path}"
 
-    body = (
+   body = (
         f"### {title}\n\n"
         f"![{chart_label}]({chart_url})\n\n"
         f"### {snapshot_title}\n{snapshot_md}\n\n"
         f"---\n\n"
         f"### Post Caption Options for @pixelgaragedata\n"
-        f"**1:** {options[0]}\n\n"
-        f"**2:** {options[1]}\n\n"
-        f"**3:** {options[2]}\n\n"
+        f"**1 (Dry / Human Joke):** {options[0]}\n\n"
+        f"**2 (The \"Yes, And\"):** {options[1]}\n\n"
+        f"**3 (Conversation Starter):** {options[2]}\n\n"
         f"---\n"
-        f"Comment `1`, `2`, `3`, or custom text to publish this post with the chart to X. Comment `skip` to close."
+        f"Comment `1`, `2`, `3`, or custom text to publish this post with the chart to X and Bluesky. Comment `skip` to close."
     )
 
     resp = requests.post(
