@@ -534,7 +534,7 @@ def open_draft_issue(title: str, chart_label: str, chart_path: str, snapshot_tit
     branch = "main"
     chart_url = f"https://raw.githubusercontent.com/{repo}/{branch}/{chart_path}"
 
-   body = (
+       body = (
         f"### {title}\n\n"
         f"![{chart_label}]({chart_url})\n\n"
         f"### {snapshot_title}\n{snapshot_md}\n\n"
