@@ -2,6 +2,8 @@ import os
 import re
 import requests
 import tweepy
+from PIL import Image
+from atproto import Client as BskyClient, models as bsky_models
 
 
 def get_x_clients() -> tuple[tweepy.Client, tweepy.API]:
@@ -19,6 +21,42 @@ def get_x_clients() -> tuple[tweepy.Client, tweepy.API]:
     auth_v1 = tweepy.OAuth1UserHandler(api_key, api_secret, access_token, access_secret)
     api_v1 = tweepy.API(auth_v1)
     return client_v2, api_v1
+
+
+def post_to_bluesky(post_text: str, chart_paths: list[str], alt_text: str) -> str:
+    handle = os.environ["BLUESKY_HANDLE"]
+    app_password = os.environ["BLUESKY_APP_PASSWORD"]
+
+    client = BskyClient()
+    client.login(handle, app_password)
+
+    images_embed = []
+    for path in chart_paths[:4]:
+        if os.path.exists(path):
+            with Image.open(path) as img:
+                width, height = img.size
+            with open(path, "rb") as f:
+                img_bytes = f.read()
+
+            upload = client.upload_blob(img_bytes)
+            images_embed.append(
+                bsky_models.AppBskyEmbedImages.Image(
+                    alt=alt_text,
+                    image=upload.blob,
+                    aspect_ratio=bsky_models.AppBskyEmbedDefs.AspectRatio(
+                        width=width,
+                        height=height,
+                    ),
+                )
+            )
+
+    embed = bsky_models.AppBskyEmbedImages.Main(images=images_embed) if images_embed else None
+    post_resp = client.send_post(text=post_text, embed=embed)
+
+    # Convert at://did:plc:.../app.bsky.feed.post/<rkey> into a web URL
+    rkey = post_resp.uri.split("/")[-1]
+    clean_handle = handle.lstrip("@")
+    return f"https://bsky.app/profile/{clean_handle}/post/{rkey}"
 
 
 def get_issue(repo: str, issue_number: str, token: str) -> dict:
@@ -81,9 +119,11 @@ def main() -> None:
         return
 
     issue = get_issue(repo, issue_number, token)
+    issue_title = issue.get("title", "NFL Analytics Chart")
     chart_paths, options = parse_issue(issue.get("body", ""))
     post_text = options.get(comment_body, comment_body)
 
+    # 280 chars for X, 300 graphemes for Bluesky
     if len(post_text) > 280:
         post_comment_only(
             repo,
@@ -93,29 +133,61 @@ def main() -> None:
         )
         return
 
-    client_v2, api_v1 = get_x_clients()
-    media_ids = []
-    for path in chart_paths:
-        if os.path.exists(path):
-            media = api_v1.media_upload(filename=path)
-            media_ids.append(media.media_id_string)
+    results = []
+    errors = []
 
+    # 1. Publish to X
     try:
+        client_v2, api_v1 = get_x_clients()
+        media_ids = []
+        for path in chart_paths:
+            if os.path.exists(path):
+                media = api_v1.media_upload(filename=path)
+                media_ids.append(media.media_id_string)
+
         response = client_v2.create_tweet(
             text=post_text,
             media_ids=media_ids if media_ids else None,
             user_auth=True,
         )
-    except tweepy.TweepyException as e:
-        post_comment_only(repo, issue_number, token, f"X API error while publishing (issue kept open):\n\n> {e}")
-        raise
+        x_url = f"https://x.com/pixelgaragedata/status/{response.data['id']}"
+        results.append(f"- **X:** {x_url}")
+    except Exception as e:
+        errors.append(f"**X Error:** {e}")
 
-    posted_url = f"https://x.com/pixelgaragedata/status/{response.data['id']}"
+    # 2. Publish to Bluesky
+    try:
+        alt_text = f"{issue_title} by @pixelgaragedata"
+        bsky_url = post_to_bluesky(post_text, chart_paths, alt_text)
+        results.append(f"- **Bluesky:** {bsky_url}")
+    except Exception as e:
+        errors.append(f"**Bluesky Error:** {e}")
+
+    if errors and not results:
+        post_comment_only(
+            repo,
+            issue_number,
+            token,
+            "Failed to publish to both X and Bluesky (issue kept open):\n\n" + "\n".join(errors),
+        )
+        raise RuntimeError("Publishing failed on all platforms.")
+
+    if errors:
+        post_comment_only(
+            repo,
+            issue_number,
+            token,
+            "Partially published (issue kept open due to an error on one platform):\n\n"
+            + "\n".join(results + errors)
+            + f"\n\n> {post_text}",
+        )
+        raise RuntimeError("Partial publishing failure.")
+
     comment_and_close(
         repo,
         issue_number,
         token,
-        f"Published NFL Power Rankings to X:\n{posted_url}\n\n> {post_text}",
+        "Published to X and Bluesky:\n" + "\n".join(results) + f"\n\n> {post_text}",
     )
 
 
