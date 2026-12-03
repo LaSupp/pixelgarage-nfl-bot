@@ -53,7 +53,6 @@ def post_to_bluesky(post_text: str, chart_paths: list[str], alt_text: str) -> st
     embed = bsky_models.AppBskyEmbedImages.Main(images=images_embed) if images_embed else None
     post_resp = client.send_post(text=post_text, embed=embed)
 
-    # Convert at://did:plc:.../app.bsky.feed.post/<rkey> into a web URL
     rkey = post_resp.uri.split("/")[-1]
     clean_handle = handle.lstrip("@")
     return f"https://bsky.app/profile/{clean_handle}/post/{rkey}"
@@ -99,7 +98,7 @@ def parse_issue(body: str) -> tuple[list[str], dict[str, str]]:
     chart_paths = re.findall(r"\!\[.*?\]\(https://raw\.githubusercontent\.com/[^/]+/[^/]+/[^/]+/(charts/[^)]+\.png)\)", body)
     options: dict[str, str] = {}
     for num in ("1", "2", "3"):
-        match = re.search(rf"\*\*{num}:\*\*\s*(.+)", body)
+        match = re.search(rf"\*\*{num}(?:\s*\([^)]+\))?:\*\*\s*(.+)", body)
         if match:
             options[num] = match.group(1).strip()
     return chart_paths, options
@@ -121,9 +120,18 @@ def main() -> None:
     issue = get_issue(repo, issue_number, token)
     issue_title = issue.get("title", "NFL Analytics Chart")
     chart_paths, options = parse_issue(issue.get("body", ""))
+
+    if comment_body in {"1", "2", "3"} and comment_body not in options:
+        post_comment_only(
+            repo,
+            issue_number,
+            token,
+            f"Could not parse option `{comment_body}` from the issue body. Issue kept open.",
+        )
+        return
+
     post_text = options.get(comment_body, comment_body)
 
-    # 280 chars for X, 300 graphemes for Bluesky
     if len(post_text) > 280:
         post_comment_only(
             repo,
