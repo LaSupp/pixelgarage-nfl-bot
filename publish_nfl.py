@@ -204,12 +204,12 @@ def main() -> None:
         errors.append(f"**X Error:** {e}")
 
     # 2. Publish to Bluesky
-    #try:
-     #   alt_text = f"{issue_title} by @pixelgaragedata"
-      #  bsky_url = post_to_bluesky(post_text, chart_paths, alt_text)
-       # results.append(f"- **Bluesky:** {bsky_url}")
-    #except Exception as e:
-        #errors.append(f"**Bluesky Error:** {e}")
+    try:
+        alt_text = f"{issue_title} by @pixelgaragedata"
+        bsky_url = post_to_bluesky(post_text, chart_paths, alt_text)
+        results.append(f"- **Bluesky:** {bsky_url}")
+    except Exception as e:
+        errors.append(f"**Bluesky Error:** {e}")
 
     # 3. Publish to Facebook
     try:
